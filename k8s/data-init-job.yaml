@@ -1,0 +1,31 @@
+# One-shot Job mirroring docker-compose.yml's data_init service: downloads
+# NSL-KDD (or falls back to synthetic data) and writes non-IID per-client
+# partitions to their own PVCs. fl-server/fl-client Deployments each carry
+# an initContainer that waits for their partition file to appear, since
+# Kubernetes has no native "depends_on: service_completed_successfully".
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: data-init
+  namespace: fl-ids
+spec:
+  backoffLimit: 3
+  template:
+    spec:
+      restartPolicy: OnFailure
+      containers:
+        - name: data-init
+          image: fl-ids/data-init:latest
+          imagePullPolicy: IfNotPresent
+          volumeMounts:
+            - { name: raw-cache, mountPath: /app/data/raw }
+            - { name: client0-data, mountPath: /app/data/partitions/client-0 }
+            - { name: client1-data, mountPath: /app/data/partitions/client-1 }
+            - { name: client2-data, mountPath: /app/data/partitions/client-2 }
+            - { name: server-test-data, mountPath: /app/data/partitions/server_test }
+      volumes:
+        - { name: raw-cache, persistentVolumeClaim: { claimName: raw-cache } }
+        - { name: client0-data, persistentVolumeClaim: { claimName: client0-data } }
+        - { name: client1-data, persistentVolumeClaim: { claimName: client1-data } }
+        - { name: client2-data, persistentVolumeClaim: { claimName: client2-data } }
+        - { name: server-test-data, persistentVolumeClaim: { claimName: server-test-data } }

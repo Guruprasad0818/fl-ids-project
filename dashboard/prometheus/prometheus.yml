@@ -1,0 +1,32 @@
+global:
+  scrape_interval: 5s
+  evaluation_interval: 5s
+
+scrape_configs:
+  - job_name: prometheus
+    static_configs:
+      - targets: ["localhost:9090"]
+
+  - job_name: fl_server
+    static_configs:
+      - targets: ["fl_server:8000"]
+        labels: { component: fl_server }
+
+  - job_name: fl_clients
+    static_configs:
+      - targets: ["fl_client_0:8000"]
+        labels: { component: fl_client, client_id: client-0 }
+      - targets: ["fl_client_1:8000"]
+        labels: { component: fl_client, client_id: client-1 }
+      - targets: ["fl_client_2:8000"]
+        labels: { component: fl_client, client_id: client-2 }
+
+  - job_name: ebpf_agents
+    metrics_path: /metrics
+    static_configs:
+      - targets: ["ebpf_agent_0:9100"]
+        labels: { component: ebpf_agent, client_id: client-0 }
+      - targets: ["ebpf_agent_1:9100"]
+        labels: { component: ebpf_agent, client_id: client-1 }
+      - targets: ["ebpf_agent_2:9100"]
+        labels: { component: ebpf_agent, client_id: client-2 }

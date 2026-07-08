@@ -1,0 +1,141 @@
+# Three Deployments (one per simulated department), each mounting ONLY
+# its own PVC -- no client ever gets a volume for another client's data,
+# and fl-server (see fl-server.yaml) gets neither.
+#
+# EBPF_AGENT_URL points at the single `ebpf-agent` Service backed by the
+# DaemonSet in ebpf-agent-daemonset.yaml. Unlike docker-compose.yml's
+# three isolated per-department agent sidecars, the DaemonSet models the
+# more realistic "one eBPF collector per node" pattern -- on the single
+# node this actually all runs on, all three clients share that one
+# node's live event stream. See the DaemonSet manifest for more on this.
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: fl-client-0
+  namespace: fl-ids
+spec:
+  replicas: 1
+  selector: { matchLabels: { app: fl-client-0 } }
+  template:
+    metadata:
+      labels: { app: fl-client-0 }
+    spec:
+      initContainers:
+        - name: wait-for-data
+          image: busybox:1.36
+          command: ["sh", "-c", "until [ -f /data/partitions/client-0/data.csv ]; do echo waiting for data-init Job; sleep 2; done"]
+          volumeMounts:
+            - { name: client0-data, mountPath: /data/partitions/client-0 }
+      containers:
+        - name: fl-client
+          image: fl-ids/fl-client:latest
+          imagePullPolicy: IfNotPresent
+          envFrom:
+            - configMapRef: { name: fl-ids-config }
+          env:
+            - { name: CLIENT_ID, value: "client-0" }
+            - { name: FL_SERVER_ADDRESS, value: "fl-server:8080" }
+            - { name: METRICS_PORT, value: "8000" }
+            - { name: EBPF_AGENT_URL, value: "http://ebpf-agent:9100" }
+          ports: [{ name: metrics, containerPort: 8000 }]
+          volumeMounts:
+            - { name: client0-data, mountPath: /data/partitions/client-0, readOnly: true }
+            - { name: model-data, mountPath: /models, readOnly: true }
+      volumes:
+        - { name: client0-data, persistentVolumeClaim: { claimName: client0-data } }
+        - { name: model-data, persistentVolumeClaim: { claimName: model-data } }
+---
+apiVersion: v1
+kind: Service
+metadata: { name: fl-client-0, namespace: fl-ids }
+spec:
+  selector: { app: fl-client-0 }
+  ports: [{ name: metrics, port: 8000, targetPort: 8000 }]
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: fl-client-1
+  namespace: fl-ids
+spec:
+  replicas: 1
+  selector: { matchLabels: { app: fl-client-1 } }
+  template:
+    metadata:
+      labels: { app: fl-client-1 }
+    spec:
+      initContainers:
+        - name: wait-for-data
+          image: busybox:1.36
+          command: ["sh", "-c", "until [ -f /data/partitions/client-1/data.csv ]; do echo waiting for data-init Job; sleep 2; done"]
+          volumeMounts:
+            - { name: client1-data, mountPath: /data/partitions/client-1 }
+      containers:
+        - name: fl-client
+          image: fl-ids/fl-client:latest
+          imagePullPolicy: IfNotPresent
+          envFrom:
+            - configMapRef: { name: fl-ids-config }
+          env:
+            - { name: CLIENT_ID, value: "client-1" }
+            - { name: FL_SERVER_ADDRESS, value: "fl-server:8080" }
+            - { name: METRICS_PORT, value: "8000" }
+            - { name: EBPF_AGENT_URL, value: "http://ebpf-agent:9100" }
+          ports: [{ name: metrics, containerPort: 8000 }]
+          volumeMounts:
+            - { name: client1-data, mountPath: /data/partitions/client-1, readOnly: true }
+            - { name: model-data, mountPath: /models, readOnly: true }
+      volumes:
+        - { name: client1-data, persistentVolumeClaim: { claimName: client1-data } }
+        - { name: model-data, persistentVolumeClaim: { claimName: model-data } }
+---
+apiVersion: v1
+kind: Service
+metadata: { name: fl-client-1, namespace: fl-ids }
+spec:
+  selector: { app: fl-client-1 }
+  ports: [{ name: metrics, port: 8000, targetPort: 8000 }]
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: fl-client-2
+  namespace: fl-ids
+spec:
+  replicas: 1
+  selector: { matchLabels: { app: fl-client-2 } }
+  template:
+    metadata:
+      labels: { app: fl-client-2 }
+    spec:
+      initContainers:
+        - name: wait-for-data
+          image: busybox:1.36
+          command: ["sh", "-c", "until [ -f /data/partitions/client-2/data.csv ]; do echo waiting for data-init Job; sleep 2; done"]
+          volumeMounts:
+            - { name: client2-data, mountPath: /data/partitions/client-2 }
+      containers:
+        - name: fl-client
+          image: fl-ids/fl-client:latest
+          imagePullPolicy: IfNotPresent
+          envFrom:
+            - configMapRef: { name: fl-ids-config }
+          env:
+            - { name: CLIENT_ID, value: "client-2" }
+            - { name: FL_SERVER_ADDRESS, value: "fl-server:8080" }
+            - { name: METRICS_PORT, value: "8000" }
+            - { name: EBPF_AGENT_URL, value: "http://ebpf-agent:9100" }
+          ports: [{ name: metrics, containerPort: 8000 }]
+          volumeMounts:
+            - { name: client2-data, mountPath: /data/partitions/client-2, readOnly: true }
+            - { name: model-data, mountPath: /models, readOnly: true }
+      volumes:
+        - { name: client2-data, persistentVolumeClaim: { claimName: client2-data } }
+        - { name: model-data, persistentVolumeClaim: { claimName: model-data } }
+---
+apiVersion: v1
+kind: Service
+metadata: { name: fl-client-2, namespace: fl-ids }
+spec:
+  selector: { app: fl-client-2 }
+  ports: [{ name: metrics, port: 8000, targetPort: 8000 }]

@@ -1,0 +1,59 @@
+# Real eBPF tracing is inherently node-scoped (kprobes/tracepoints attach
+# to the kernel a node is running), so a DaemonSet -- one pod per node --
+# is the correct primitive here, unlike docker-compose.yml's three
+# isolated per-department sidecar containers on a single host.
+#
+# On Docker Desktop's single-node Kubernetes cluster this DaemonSet
+# schedules exactly one pod, so it behaves like an ordinary
+# single-replica Deployment -- which is fine for this demo: agent.py's
+# mode auto-detection still runs, and either succeeds at real capture
+# (confirmed working on Windows Docker Desktop's WSL2 backend, which
+# does expose kernel BTF to privileged containers) or falls back to
+# simulated_capture.py automatically if it can't -- see
+# ebpf_agent/agent.py::_capture_supervisor. All three fl-client
+# Deployments share that one node's live event stream via the
+# `ebpf-agent` Service either way.
+apiVersion: apps/v1
+kind: DaemonSet
+metadata:
+  name: ebpf-agent
+  namespace: fl-ids
+spec:
+  selector: { matchLabels: { app: ebpf-agent } }
+  template:
+    metadata:
+      labels: { app: ebpf-agent }
+    spec:
+      # Required ONLY so that, on a real Linux node with BTF exposed,
+      # bpftrace can attach kprobes/tracepoints for REAL kernel tracing.
+      hostPID: true
+      containers:
+        - name: ebpf-agent
+          image: fl-ids/ebpf-agent:latest
+          imagePullPolicy: IfNotPresent
+          securityContext:
+            privileged: true
+          envFrom:
+            - configMapRef: { name: fl-ids-config }
+          env:
+            - { name: NODE_ID, value: "node-agent" }
+          ports: [{ name: http, containerPort: 9100 }]
+          volumeMounts:
+            - { name: kernel-debug, mountPath: /sys/kernel/debug, readOnly: true }
+            - { name: kernel-btf, mountPath: /sys/kernel/btf, readOnly: true }
+          readinessProbe:
+            httpGet: { path: /health, port: 9100 }
+            initialDelaySeconds: 10
+            periodSeconds: 10
+      volumes:
+        - { name: kernel-debug, hostPath: { path: /sys/kernel/debug, type: DirectoryOrCreate } }
+        - { name: kernel-btf, hostPath: { path: /sys/kernel/btf, type: DirectoryOrCreate } }
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: ebpf-agent
+  namespace: fl-ids
+spec:
+  selector: { app: ebpf-agent }
+  ports: [{ name: http, port: 9100, targetPort: 9100 }]

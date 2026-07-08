@@ -1,0 +1,226 @@
+name: fl-ids
+
+x-common-agent-env: &agent-common-env
+  EBPF_FORCE_MODE: ${EBPF_FORCE_MODE:-}
+  SIM_EVENTS_PER_SEC: ${SIM_EVENTS_PER_SEC:-5}
+  AGENT_HTTP_PORT: "9100"
+
+services:
+  # One-shot: downloads NSL-KDD (or generates synthetic data if offline)
+  # and writes non-IID per-client partitions to isolated volumes. Pure
+  # stdlib, no ML deps, builds/runs in seconds.
+  data_init:
+    build:
+      context: .
+      dockerfile: data/Dockerfile
+    volumes:
+      - raw_cache:/app/data/raw
+      - client0_data:/app/data/partitions/client-0
+      - client1_data:/app/data/partitions/client-1
+      - client2_data:/app/data/partitions/client-2
+      - server_test_data:/app/data/partitions/server_test
+    networks: [flnet]
+
+  # --- Federated server ---
+  # NOTE ON PRIVACY: fl_server mounts ONLY server_test_data (a public
+  # benchmark split, not any department's traffic) and model_data (for
+  # publishing the aggregated global model). It has no volume, mount, or
+  # network path to client0_data/client1_data/client2_data at all. The
+  # Flower gRPC port below is the ONLY channel between fl_server and the
+  # fl_client containers, and it carries model weight arrays exclusively
+  # -- this is what "raw telemetry never leaves a node" means concretely,
+  # not just a design intention. It is also never published to the host,
+  # only reachable on the internal compose network.
+  fl_server:
+    build:
+      context: .
+      dockerfile: fl_server/Dockerfile
+    depends_on:
+      data_init:
+        condition: service_completed_successfully
+    environment:
+      FL_ROUNDS: ${FL_ROUNDS:-15}
+      NUM_CLIENTS: ${NUM_CLIENTS:-3}
+      MIN_FIT_CLIENTS: ${NUM_CLIENTS:-3}
+      FL_SERVER_PORT: "8080"
+      PARTITIONS_DIR: /data/partitions
+      MODEL_DIR: /models
+      METRICS_PORT: "8000"
+    volumes:
+      - server_test_data:/data/partitions/server_test:ro
+      - model_data:/models
+    networks: [flnet]
+
+  fl_client_0:
+    build:
+      context: .
+      dockerfile: fl_client/Dockerfile
+    depends_on:
+      data_init:
+        condition: service_completed_successfully
+      fl_server:
+        condition: service_started
+    environment:
+      CLIENT_ID: client-0
+      FL_SERVER_ADDRESS: fl_server:8080
+      PARTITIONS_DIR: /data/partitions
+      MODEL_DIR: /models
+      METRICS_PORT: "8000"
+      EBPF_AGENT_URL: http://ebpf_agent_0:9100
+      LOCAL_EPOCHS: ${LOCAL_EPOCHS:-1}
+      BATCH_SIZE: ${BATCH_SIZE:-64}
+    volumes:
+      # Only THIS client's own partition -- no other client's volume is
+      # mounted here, and fl_server doesn't mount this one either.
+      - client0_data:/data/partitions/client-0:ro
+      - model_data:/models:ro
+    networks: [flnet]
+
+  fl_client_1:
+    build:
+      context: .
+      dockerfile: fl_client/Dockerfile
+    depends_on:
+      data_init:
+        condition: service_completed_successfully
+      fl_server:
+        condition: service_started
+    environment:
+      CLIENT_ID: client-1
+      FL_SERVER_ADDRESS: fl_server:8080
+      PARTITIONS_DIR: /data/partitions
+      MODEL_DIR: /models
+      METRICS_PORT: "8000"
+      EBPF_AGENT_URL: http://ebpf_agent_1:9100
+      LOCAL_EPOCHS: ${LOCAL_EPOCHS:-1}
+      BATCH_SIZE: ${BATCH_SIZE:-64}
+    volumes:
+      - client1_data:/data/partitions/client-1:ro
+      - model_data:/models:ro
+    networks: [flnet]
+
+  fl_client_2:
+    build:
+      context: .
+      dockerfile: fl_client/Dockerfile
+    depends_on:
+      data_init:
+        condition: service_completed_successfully
+      fl_server:
+        condition: service_started
+    environment:
+      CLIENT_ID: client-2
+      FL_SERVER_ADDRESS: fl_server:8080
+      PARTITIONS_DIR: /data/partitions
+      MODEL_DIR: /models
+      METRICS_PORT: "8000"
+      EBPF_AGENT_URL: http://ebpf_agent_2:9100
+      LOCAL_EPOCHS: ${LOCAL_EPOCHS:-1}
+      BATCH_SIZE: ${BATCH_SIZE:-64}
+    volumes:
+      - client2_data:/data/partitions/client-2:ro
+      - model_data:/models:ro
+    networks: [flnet]
+
+  # --- eBPF sidecars (one per department) ---
+  # privileged: true is required so bpftrace can attach kprobes/tracepoints
+  # for REAL kernel tracing. On Windows Docker Desktop (WSL2 backend) this
+  # actually works -- the WSL2 kernel ships BTF and grants privileged
+  # containers the needed capabilities, confirmed during development.
+  # macOS Docker Desktop uses a different VM and may not expose the same
+  # access. Either way agent.py's mode auto-detection + runtime fallback
+  # (see ebpf_agent/agent.py::_capture_supervisor) means the demo never
+  # hard-depends on real capture succeeding -- if bpftrace can't attach,
+  # or crashes after starting, the agent falls back to
+  # simulated_capture.py automatically.
+  # NOTE: each agent's HTTP API (health/events/inject/metrics) is
+  # published to the host ONLY so scripts/generate_attack_traffic.py and
+  # a human demoing this can poke it directly from outside Docker. This
+  # is separate from -- and does not weaken -- the fl_client<->fl_server
+  # privacy boundary described above: these ports carry only already
+  # locally-derived feature vectors and synthetic demo traffic, never a
+  # path into a client's raw dataset volume.
+  ebpf_agent_0:
+    build:
+      context: .
+      dockerfile: ebpf_agent/Dockerfile
+    privileged: true
+    environment:
+      <<: *agent-common-env
+      NODE_ID: client-0
+    ports: ["19200:9100"]
+    networks: [flnet]
+
+  ebpf_agent_1:
+    build:
+      context: .
+      dockerfile: ebpf_agent/Dockerfile
+    privileged: true
+    environment:
+      <<: *agent-common-env
+      NODE_ID: client-1
+    ports: ["19201:9100"]
+    networks: [flnet]
+
+  ebpf_agent_2:
+    build:
+      context: .
+      dockerfile: ebpf_agent/Dockerfile
+    privileged: true
+    environment:
+      <<: *agent-common-env
+      NODE_ID: client-2
+    ports: ["19202:9100"]
+    networks: [flnet]
+
+  # --- Observability ---
+  prometheus:
+    image: prom/prometheus:v2.53.0
+    volumes:
+      - ./dashboard/prometheus/prometheus.yml:/etc/prometheus/prometheus.yml:ro
+      - prometheus_data:/prometheus
+    ports:
+      - "${PROMETHEUS_PORT:-9090}:9090"
+    healthcheck:
+      test: ["CMD-SHELL", "wget -q -O - http://localhost:9090/-/healthy || exit 1"]
+      interval: 15s
+      timeout: 5s
+      retries: 5
+      start_period: 10s
+    networks: [flnet]
+
+  grafana:
+    image: grafana/grafana:11.1.0
+    depends_on:
+      - prometheus
+    environment:
+      GF_SECURITY_ADMIN_PASSWORD: admin
+      GF_AUTH_ANONYMOUS_ENABLED: "true"
+      GF_AUTH_ANONYMOUS_ORG_ROLE: Admin
+    volumes:
+      - ./dashboard/grafana/provisioning:/etc/grafana/provisioning:ro
+      - ./dashboard/grafana/dashboards:/var/lib/grafana/dashboards:ro
+      - grafana_data:/var/lib/grafana
+    ports:
+      - "${GRAFANA_PORT:-3000}:3000"
+    healthcheck:
+      test: ["CMD-SHELL", "wget -q -O - http://localhost:3000/api/health || exit 1"]
+      interval: 15s
+      timeout: 5s
+      retries: 5
+      start_period: 15s
+    networks: [flnet]
+
+networks:
+  flnet:
+    driver: bridge
+
+volumes:
+  raw_cache:
+  client0_data:
+  client1_data:
+  client2_data:
+  server_test_data:
+  model_data:
+  prometheus_data:
+  grafana_data:

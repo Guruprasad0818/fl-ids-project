@@ -1,0 +1,143 @@
+{
+  "id": null,
+  "uid": "fl-ids-overview",
+  "title": "FL-IDS Overview",
+  "tags": ["fl-ids", "capstone"],
+  "timezone": "browser",
+  "refresh": "5s",
+  "schemaVersion": 39,
+  "version": 1,
+  "time": { "from": "now-30m", "to": "now" },
+  "panels": [
+    {
+      "id": 1,
+      "title": "Global Model Accuracy over FL Rounds",
+      "type": "timeseries",
+      "gridPos": { "h": 8, "w": 12, "x": 0, "y": 0 },
+      "datasource": { "type": "prometheus", "uid": "fl_ids_prometheus" },
+      "fieldConfig": { "defaults": { "unit": "percentunit", "min": 0, "max": 1 }, "overrides": [] },
+      "targets": [
+        { "expr": "fl_server_global_accuracy", "legendFormat": "global accuracy", "refId": "A" }
+      ]
+    },
+    {
+      "id": 2,
+      "title": "Global Model Loss over FL Rounds",
+      "type": "timeseries",
+      "gridPos": { "h": 8, "w": 12, "x": 12, "y": 0 },
+      "datasource": { "type": "prometheus", "uid": "fl_ids_prometheus" },
+      "fieldConfig": { "defaults": { "unit": "none" }, "overrides": [] },
+      "targets": [
+        { "expr": "fl_server_global_loss", "legendFormat": "global loss", "refId": "A" }
+      ]
+    },
+    {
+      "id": 3,
+      "title": "Per-Department Local Training Accuracy",
+      "type": "timeseries",
+      "gridPos": { "h": 8, "w": 12, "x": 0, "y": 8 },
+      "datasource": { "type": "prometheus", "uid": "fl_ids_prometheus" },
+      "fieldConfig": { "defaults": { "unit": "percentunit", "min": 0, "max": 1 }, "overrides": [] },
+      "targets": [
+        { "expr": "fl_client_local_accuracy", "legendFormat": "{{client_id}}", "refId": "A" }
+      ]
+    },
+    {
+      "id": 4,
+      "title": "Live Detections / sec by Department",
+      "type": "timeseries",
+      "gridPos": { "h": 8, "w": 12, "x": 12, "y": 8 },
+      "datasource": { "type": "prometheus", "uid": "fl_ids_prometheus" },
+      "fieldConfig": { "defaults": { "unit": "reqps", "min": 0 }, "overrides": [] },
+      "targets": [
+        { "expr": "sum by (client_id) (rate(fl_client_detections_total[1m]))", "legendFormat": "{{client_id}}", "refId": "A" }
+      ]
+    },
+    {
+      "id": 5,
+      "title": "Attack Category Breakdown (cumulative detections)",
+      "type": "piechart",
+      "gridPos": { "h": 8, "w": 8, "x": 0, "y": 16 },
+      "datasource": { "type": "prometheus", "uid": "fl_ids_prometheus" },
+      "fieldConfig": { "defaults": { "unit": "none" }, "overrides": [] },
+      "targets": [
+        { "expr": "sum by (category) (fl_client_detections_total)", "legendFormat": "{{category}}", "refId": "A" }
+      ]
+    },
+    {
+      "id": 6,
+      "title": "Raw Data Bytes Avoided (never left a node)",
+      "type": "stat",
+      "gridPos": { "h": 4, "w": 8, "x": 8, "y": 16 },
+      "datasource": { "type": "prometheus", "uid": "fl_ids_prometheus" },
+      "fieldConfig": { "defaults": { "unit": "bytes", "color": { "mode": "thresholds" }, "thresholds": { "steps": [{ "color": "green", "value": null }] } }, "overrides": [] },
+      "targets": [
+        { "expr": "fl_server_raw_bytes_avoided_total", "refId": "A" }
+      ]
+    },
+    {
+      "id": 7,
+      "title": "Actual Wire Bytes Transmitted (weights only, cumulative)",
+      "type": "stat",
+      "gridPos": { "h": 4, "w": 8, "x": 8, "y": 20 },
+      "datasource": { "type": "prometheus", "uid": "fl_ids_prometheus" },
+      "fieldConfig": { "defaults": { "unit": "bytes", "color": { "mode": "thresholds" }, "thresholds": { "steps": [{ "color": "blue", "value": null }] } }, "overrides": [] },
+      "targets": [
+        { "expr": "fl_server_wire_bytes_total", "refId": "A" }
+      ]
+    },
+    {
+      "id": 8,
+      "title": "eBPF Capture Mode per Node (1 = real bpftrace, 0 = simulated)",
+      "type": "table",
+      "gridPos": { "h": 8, "w": 8, "x": 16, "y": 16 },
+      "datasource": { "type": "prometheus", "uid": "fl_ids_prometheus" },
+      "fieldConfig": {
+        "defaults": {
+          "custom": { "displayMode": "color-background" },
+          "mappings": [
+            { "type": "value", "options": { "0": { "text": "SIMULATED", "color": "orange" } } },
+            { "type": "value", "options": { "1": { "text": "REAL (bpftrace)", "color": "green" } } }
+          ]
+        },
+        "overrides": []
+      },
+      "targets": [
+        { "expr": "ebpf_agent_mode_real", "format": "table", "instant": true, "refId": "A" }
+      ]
+    },
+    {
+      "id": 9,
+      "title": "Current FL Round",
+      "type": "stat",
+      "gridPos": { "h": 6, "w": 6, "x": 0, "y": 24 },
+      "datasource": { "type": "prometheus", "uid": "fl_ids_prometheus" },
+      "fieldConfig": { "defaults": { "unit": "none" }, "overrides": [] },
+      "targets": [
+        { "expr": "fl_server_round", "refId": "A" }
+      ]
+    },
+    {
+      "id": 10,
+      "title": "Client Sample Counts (non-IID split)",
+      "type": "bargauge",
+      "gridPos": { "h": 6, "w": 6, "x": 6, "y": 24 },
+      "datasource": { "type": "prometheus", "uid": "fl_ids_prometheus" },
+      "fieldConfig": { "defaults": { "unit": "none" }, "overrides": [] },
+      "targets": [
+        { "expr": "fl_server_client_samples", "legendFormat": "{{client_id}}", "refId": "A" }
+      ]
+    },
+    {
+      "id": 11,
+      "title": "Live Connection Events Scored / sec",
+      "type": "timeseries",
+      "gridPos": { "h": 6, "w": 12, "x": 12, "y": 24 },
+      "datasource": { "type": "prometheus", "uid": "fl_ids_prometheus" },
+      "fieldConfig": { "defaults": { "unit": "reqps", "min": 0 }, "overrides": [] },
+      "targets": [
+        { "expr": "sum by (client_id) (rate(fl_client_events_scored_total[1m]))", "legendFormat": "{{client_id}}", "refId": "A" }
+      ]
+    }
+  ]
+}

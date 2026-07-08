@@ -1,0 +1,75 @@
+# Scrape config is its own ConfigMap here rather than reusing
+# dashboard/prometheus/prometheus.yml verbatim: k8s Service DNS names use
+# hyphens (fl-server, fl-client-0) instead of compose's underscores, and
+# there's one shared `ebpf-agent` Service (DaemonSet) instead of three
+# per-department ones -- see ebpf-agent-daemonset.yaml for why. Same
+# metric names and job structure either way.
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: prometheus-config
+  namespace: fl-ids
+data:
+  prometheus.yml: |
+    global:
+      scrape_interval: 5s
+      evaluation_interval: 5s
+    scrape_configs:
+      - job_name: prometheus
+        static_configs:
+          - targets: ["localhost:9090"]
+      - job_name: fl_server
+        static_configs:
+          - targets: ["fl-server:8000"]
+            labels: { component: fl_server }
+      - job_name: fl_clients
+        static_configs:
+          - targets: ["fl-client-0:8000"]
+            labels: { component: fl_client, client_id: client-0 }
+          - targets: ["fl-client-1:8000"]
+            labels: { component: fl_client, client_id: client-1 }
+          - targets: ["fl-client-2:8000"]
+            labels: { component: fl_client, client_id: client-2 }
+      - job_name: ebpf_agents
+        metrics_path: /metrics
+        static_configs:
+          - targets: ["ebpf-agent:9100"]
+            labels: { component: ebpf_agent, client_id: node-agent }
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: prometheus
+  namespace: fl-ids
+spec:
+  replicas: 1
+  selector: { matchLabels: { app: prometheus } }
+  template:
+    metadata: { labels: { app: prometheus } }
+    spec:
+      containers:
+        - name: prometheus
+          image: prom/prometheus:v2.53.0
+          ports: [{ containerPort: 9090 }]
+          volumeMounts:
+            - { name: config, mountPath: /etc/prometheus/prometheus.yml, subPath: prometheus.yml }
+            - { name: data, mountPath: /prometheus }
+          readinessProbe:
+            httpGet: { path: /-/healthy, port: 9090 }
+            initialDelaySeconds: 10
+      volumes:
+        - name: config
+          configMap: { name: prometheus-config }
+        - name: data
+          persistentVolumeClaim: { claimName: prometheus-data }
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: prometheus
+  namespace: fl-ids
+spec:
+  selector: { app: prometheus }
+  type: NodePort
+  ports:
+    - { port: 9090, targetPort: 9090, nodePort: 30090 }

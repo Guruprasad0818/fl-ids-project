@@ -1,0 +1,75 @@
+# One PVC per data partition, mirroring docker-compose.yml's per-client
+# named volumes -- fl-server's Deployment only mounts server-test-data,
+# never client{0,1,2}-data, preserving the same filesystem-level
+# isolation the compose stack enforces.
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: raw-cache
+  namespace: fl-ids
+spec:
+  accessModes: ["ReadWriteOnce"]
+  resources: { requests: { storage: 512Mi } }
+---
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: client0-data
+  namespace: fl-ids
+spec:
+  accessModes: ["ReadWriteOnce"]
+  resources: { requests: { storage: 256Mi } }
+---
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: client1-data
+  namespace: fl-ids
+spec:
+  accessModes: ["ReadWriteOnce"]
+  resources: { requests: { storage: 256Mi } }
+---
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: client2-data
+  namespace: fl-ids
+spec:
+  accessModes: ["ReadWriteOnce"]
+  resources: { requests: { storage: 256Mi } }
+---
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: server-test-data
+  namespace: fl-ids
+spec:
+  accessModes: ["ReadWriteOnce"]
+  resources: { requests: { storage: 256Mi } }
+---
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: model-data
+  namespace: fl-ids
+spec:
+  accessModes: ["ReadWriteOnce"]
+  resources: { requests: { storage: 256Mi } }
+---
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: prometheus-data
+  namespace: fl-ids
+spec:
+  accessModes: ["ReadWriteOnce"]
+  resources: { requests: { storage: 512Mi } }
+---
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: grafana-data
+  namespace: fl-ids
+spec:
+  accessModes: ["ReadWriteOnce"]
+  resources: { requests: { storage: 256Mi } }

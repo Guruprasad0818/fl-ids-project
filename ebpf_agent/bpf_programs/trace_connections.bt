@@ -1,0 +1,89 @@
+#!/usr/bin/env bpftrace
+/*
+ * trace_connections.bt -- CO-RE (BTF) connection-lifecycle tracer.
+ *
+ * Emits one newline-delimited JSON object per completed TCP connection,
+ * read line-by-line by ebpf_agent/agent.py's real-capture backend.
+ *
+ * Approach: track TCP state transitions via the sock:inet_sock_set_state
+ * tracepoint (the same one bcc/bpftrace's tcplife tool uses -- no kernel
+ * headers or compilation step required, just BTF). Byte counts are
+ * accumulated separately via tcp_sendmsg / tcp_cleanup_rbuf kprobes,
+ * keyed by socket pointer, and flushed when the connection reaches
+ * TCP_CLOSE.
+ *
+ * Requires: Linux with /sys/kernel/btf/vmlinux, bpftrace >= 0.16,
+ * CAP_BPF/CAP_SYS_ADMIN (root, or an equivalent capability set).
+ * See agent.py::detect_mode() for the exact preconditions checked
+ * before this script is ever invoked -- if any are missing the agent
+ * silently falls back to simulated_capture.py.
+ */
+
+BEGIN
+{
+    printf("{\"__bpf_status\": \"tracer_attached\"}\n");
+}
+
+// TCP_SYN_SENT = 2 -- outbound connect attempt started
+kprobe:tcp_connect
+{
+    @start_ts[arg0] = nsecs;
+    @start_comm[arg0] = comm;
+}
+
+// Accumulate bytes sent, keyed by socket pointer
+kprobe:tcp_sendmsg
+{
+    @bytes_sent[arg0] = @bytes_sent[arg0] + arg2;
+}
+
+// Accumulate bytes received, keyed by socket pointer
+kprobe:tcp_cleanup_rbuf
+/arg1 > 0/
+{
+    @bytes_recv[arg0] = @bytes_recv[arg0] + arg1;
+}
+
+// Every state transition -- we only act on the terminal ones.
+tracepoint:sock:inet_sock_set_state
+/args->protocol == 6/  // IPPROTO_TCP
+{
+    $sk = args->skaddr;
+
+    // newstate == TCP_ESTABLISHED (1): successful connect, mark flag SF
+    if (args->newstate == 1) {
+        @flag[$sk] = "SF";
+    }
+
+    // newstate == TCP_CLOSE (7): connection finished (successfully or not)
+    if (args->newstate == 7) {
+        $start = @start_ts[$sk];
+        $dur_ms = $start != 0 ? (nsecs - $start) / 1000000 : 0;
+        $flag = @flag[$sk];
+
+        // Never reached ESTABLISHED -> rejected or timed out.
+        if ($flag == "") {
+            $flag = $dur_ms < 50 ? "REJ" : "S0";
+        }
+
+        $proc = @start_comm[$sk] != "" ? @start_comm[$sk] : comm;
+
+        printf(
+            "{\"src_ip\": \"%s\", \"dst_ip\": \"%s\", \"src_port\": %d, \"dst_port\": %d, \"protocol\": \"tcp\", \"process_name\": \"%s\", \"bytes_sent\": %d, \"bytes_recv\": %d, \"duration_ms\": %d, \"flag\": \"%s\"}\n",
+            ntop(args->saddr), ntop(args->daddr), args->sport, args->dport,
+            $proc, @bytes_sent[$sk], @bytes_recv[$sk], $dur_ms, $flag
+        );
+
+        delete(@start_ts[$sk]);
+        delete(@start_comm[$sk]);
+        delete(@flag[$sk]);
+        delete(@bytes_sent[$sk]);
+        delete(@bytes_recv[$sk]);
+    }
+}
+
+END
+{
+    clear(@start_ts); clear(@start_comm); clear(@flag);
+    clear(@bytes_sent); clear(@bytes_recv);
+}
