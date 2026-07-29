@@ -113,6 +113,14 @@ python scripts/verify_privacy.py            # print the raw-vs-wire bytes PASS/F
 
 Open **Grafana: http://localhost:3000** (anonymous access is enabled — no login
 needed; falls back to `admin`/`admin`) and **Prometheus: http://localhost:9090**.
+Grafana auto-provisions two dashboards:
+- **FL-IDS Overview** — 11 panels, the full technical view (per-round metrics,
+  per-client breakdowns, wire-byte accounting) for answering detailed questions.
+- **FL-IDS Presentation View** — 6 large panels (big Stat tiles, oversized fonts)
+  meant to be read from across a room during a live demo; see
+  `dashboard/grafana/dashboards/fl_ids_presentation.json`. One caveat: its
+  "Current FL Round" panel's `/ 15` suffix is a fixed label matching the default
+  `FL_ROUNDS=15` — if you change that env var, edit the panel's `unit` field to match.
 
 > If port 3000 or 9090 is already used by something else on your machine, copy
 > `.env.example` to `.env` and change `GRAFANA_PORT`/`PROMETHEUS_PORT` before

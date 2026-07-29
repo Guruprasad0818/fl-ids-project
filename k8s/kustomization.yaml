@@ -13,13 +13,18 @@ resources:
   - prometheus.yaml
   - grafana.yaml
 
-# grafana-dashboard.json is a copy of dashboard/grafana/dashboards/
-# fl_ids_overview.json -- kept inside k8s/ because kustomize's file
+# grafana-dashboard.json / grafana-presentation-dashboard.json are copies
+# of dashboard/grafana/dashboards/fl_ids_overview.json and
+# fl_ids_presentation.json -- kept inside k8s/ because kustomize's file
 # sandboxing refuses `../` file references, and this keeps `kubectl
-# apply -k k8s/` a true one-liner with no extra flags. If you edit one,
-# edit the other.
+# apply -k k8s/` a true one-liner with no extra flags. If you edit one
+# copy, edit the other. Both files land in the same ConfigMap, which
+# Grafana's file provisioner mounts as a directory -- it picks up every
+# .json file in there, so no second volume/mount is needed for the
+# second dashboard.
 configMapGenerator:
   - name: grafana-dashboard-json
     namespace: fl-ids
     files:
       - grafana-dashboard.json
+      - grafana-presentation-dashboard.json
